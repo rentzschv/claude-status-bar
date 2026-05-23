@@ -1,0 +1,17 @@
+.{
+    .name = .claude_status_bar,
+    .version = "0.1.0",
+    .fingerprint = 0x3c1dd617e380a17b,
+    .minimum_zig_version = "0.15.1",
+    .dependencies = .{
+        .objc = .{
+            .url = "git+https://github.com/mitchellh/zig-objc#07e397dce68095a0041c4653c538a3a8a64a6e44",
+            .hash = "zig_objc-0.0.0-Ir_Sp5gTAQCvxxR7oVIrPXxXwsfKgVP7_wqoOQrZjFeK",
+        },
+    },
+    .paths = .{
+        "build.zig",
+        "build.zig.zon",
+        "src",
+    },
+}
