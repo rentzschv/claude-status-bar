@@ -1,6 +1,7 @@
 const std = @import("std");
 const objc = @import("objc");
 const core = @import("../core.zig");
+const log = @import("../log.zig");
 
 const c = objc.c;
 
@@ -13,6 +14,8 @@ const NSVariableStatusItemLength: f64 = -1.0;
 /// Held in a global because the NSTimer callback has no closure capture.
 var g_status_item: objc.Object = undefined;
 var g_gpa: std.heap.GeneralPurposeAllocator(.{}) = .init;
+var g_last_session_count: usize = std.math.maxInt(usize);
+var g_tick_count: u64 = 0;
 
 pub fn run() !void {
     const NSApplication = objc.getClass("NSApplication").?;
@@ -70,17 +73,29 @@ fn tickMethod(target: c.id, sel: c.SEL, timer: c.id) callconv(.c) void {
 /// Polls once and pushes a fresh title to the status item. Runs on the
 /// main thread (called from the NSTimer fire) so direct UI access is safe.
 fn update() void {
+    g_tick_count += 1;
+
     var arena: std.heap.ArenaAllocator = .init(g_gpa.allocator());
     defer arena.deinit();
     const a = arena.allocator();
 
-    const sessions = core.pollOnce(a) catch {
-        setTitle("?") catch {};
+    const sessions = core.pollOnce(a) catch |e| {
+        log.warn("pollOnce failed on tick {d}: {s}", .{ g_tick_count, @errorName(e) });
+        setTitle("?") catch |se| log.err("setTitle(?) failed: {s}", .{@errorName(se)});
         return;
     };
 
+    if (sessions.len != g_last_session_count) {
+        if (g_last_session_count == std.math.maxInt(usize)) {
+            log.info("first poll: {d} live sessions (tick {d})", .{ sessions.len, g_tick_count });
+        } else {
+            log.info("session count {d} -> {d} (tick {d})", .{ g_last_session_count, sessions.len, g_tick_count });
+        }
+        g_last_session_count = sessions.len;
+    }
+
     if (sessions.len == 0) {
-        setTitle("·") catch {};
+        setTitle("·") catch |e| log.err("setTitle(·) failed: {s}", .{@errorName(e)});
         return;
     }
 
@@ -93,12 +108,18 @@ fn update() void {
             .finished => "⚫",
             .unknown => "⚪",
         };
-        buf.appendSlice(a, dot) catch return;
+        buf.appendSlice(a, dot) catch |e| {
+            log.err("buf.appendSlice failed: {s}", .{@errorName(e)});
+            return;
+        };
     }
-    buf.append(a, 0) catch return; // null terminate for NSString
+    buf.append(a, 0) catch |e| {
+        log.err("buf.append(0) failed: {s}", .{@errorName(e)});
+        return;
+    };
 
     const z: [:0]const u8 = buf.items[0 .. buf.items.len - 1 :0];
-    setTitle(z) catch {};
+    setTitle(z) catch |e| log.err("setTitle failed: {s}", .{@errorName(e)});
 }
 
 fn setTitle(s: [:0]const u8) !void {
